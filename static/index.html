@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:,">
+  <title>每日待办</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f6f8; color: #263248; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 840px; margin: 64px auto; padding: 0 24px; }
+    header { margin-bottom: 28px; }
+    .eyebrow { color: #5472bd; font-size: 13px; letter-spacing: 2px; font-weight: 700; }
+    h1 { margin: 10px 0; font-size: 34px; }
+    header p, .hint { color: #718096; font-size: 14px; line-height: 1.7; }
+    section { background: white; border: 1px solid #e3e7ee; border-radius: 16px; padding: 24px; margin-bottom: 20px; }
+    h2 { font-size: 18px; margin: 0 0 20px; }
+    label { display: block; font-size: 14px; margin-bottom: 8px; }
+    input[type="text"], textarea, select { font: inherit; color: inherit; border: 1px solid #d6dce7; border-radius: 8px; background: white; padding: 11px 12px; }
+    input[type="text"], textarea { width: 100%; margin-bottom: 16px; }
+    textarea { resize: vertical; min-height: 76px; }
+    button { font: inherit; font-size: 14px; border: 1px solid #d6dce7; border-radius: 8px; padding: 9px 14px; background: white; color: #42516b; cursor: pointer; }
+    button:hover { background: #f0f3f9; }
+    button.primary { background: #466bd1; border-color: #466bd1; color: white; }
+    button.primary:hover { background: #3658b5; }
+    button.danger { color: #b84747; }
+    button:disabled, select:disabled { opacity: .5; cursor: default; }
+    :focus-visible { outline: 3px solid #adc1f4; outline-offset: 3px; }
+    .actions, .toolbar, .pagination { display: flex; gap: 10px; align-items: center; }
+    .toolbar { justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+    .toolbar h2 { margin: 0; }
+    .toolbar label { margin: 0; }
+    .filters { display: flex; align-items: center; gap: 8px; }
+    #count { color: #718096; font-size: 13px; font-weight: 400; margin-left: 8px; }
+    #message { min-height: 22px; font-size: 14px; line-height: 1.6; margin: 12px 0 0; color: #346c50; }
+    #message.error { color: #b84747; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    .todo { display: flex; align-items: flex-start; gap: 14px; padding: 18px 0; border-top: 1px solid #edf0f5; }
+    .toggle { width: 20px; height: 20px; margin: 2px 0; accent-color: #466bd1; cursor: pointer; flex-shrink: 0; }
+    .content { flex: 1; min-width: 0; }
+    .title { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+    .description { margin: 6px 0 0; color: #718096; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .done .title { color: #8490a3; text-decoration: line-through; }
+    .date { margin: 8px 0 0; font-size: 12px; color: #8490a3; }
+    .todo .actions button { padding: 6px 10px; }
+    #empty { text-align: center; color: #718096; padding: 30px 0; line-height: 1.8; }
+    .pagination { justify-content: flex-end; margin-top: 16px; font-size: 13px; color: #718096; }
+    [hidden] { display: none !important; }
+    footer { text-align: center; color: #8490a3; font-size: 12px; line-height: 1.8; }
+    @media (max-width: 540px) {
+      main { margin: 28px auto; padding: 0 16px; }
+      section { padding: 18px; }
+      h1 { font-size: 28px; }
+      .todo { flex-wrap: wrap; }
+      .todo .actions { margin-left: 34px; width: calc(100% - 34px); }
+      .toolbar { gap: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="eyebrow">DAILY TODO</span>
+      <h1>每日待办</h1>
+      <p>把想做的事记下来，一件一件完成。</p>
+    </header>
+    <section aria-labelledby="form-heading">
+      <h2 id="form-heading">新增待办</h2>
+      <form id="todo-form">
+        <label for="title">待办标题</label>
+        <input id="title" type="text" placeholder="例如：学习 axum 的路由与状态管理" required>
+        <label for="description">备注 <span class="hint">（可选）</span></label>
+        <textarea id="description" placeholder="添加一些细节…"></textarea>
+        <div class="actions">
+          <button class="primary" id="submit" type="submit">添加待办</button>
+          <button id="cancel" type="button" hidden>取消编辑</button>
+        </div>
+      </form>
+      <p id="message" role="status" aria-live="polite"></p>
+    </section>
+    <section aria-labelledby="list-heading" id="list-section" aria-busy="true">
+      <div class="toolbar">
+        <h2 id="list-heading">待办列表<span id="count"></span></h2>
+        <div class="filters">
+          <label for="filter">状态</label>
+          <select id="filter">
+            <option value="">全部</option>
+            <option value="false">未完成</option>
+            <option value="true">已完成</option>
+          </select>
+          <button id="refresh" type="button">刷新</button>
+        </div>
+      </div>
+      <ul id="todos"></ul>
+      <p id="empty">正在加载待办…</p>
+      <div class="pagination">
+        <span id="page"></span>
+        <button id="previous" type="button" disabled>上一页</button>
+        <button id="next" type="button" disabled>下一页</button>
+      </div>
+    </section>
+    <footer>数据保存在服务内存中，重启服务后会清空。</footer>
+  </main>
+  <template id="todo-template">
+    <li class="todo">
+      <input class="toggle" type="checkbox">
+      <div class="content">
+        <p class="title"></p>
+        <p class="description"></p>
+        <p class="date"></p>
+      </div>
+      <div class="actions">
+        <button class="edit" type="button">编辑</button>
+        <button class="delete danger" type="button">删除</button>
+      </div>
+    </li>
+  </template>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const limit = 10;
+    let offset = 0;
+    let total = 0;
+    let editingId = null;
+    let busy = false;
+
+    function notify(message, error = false) {
+      $('#message').textContent = message;
+      $('#message').classList.toggle('error', error);
+    }
+
+    function setBusy(value) {
+      busy = value;
+      document.querySelectorAll('button, input, textarea, select').forEach((element) => {
+        element.disabled = value;
+      });
+      $('#list-section').setAttribute('aria-busy', String(value));
+      $('#previous').disabled = value || offset === 0;
+      $('#next').disabled = value || offset + limit >= total;
+    }
+
+    async function request(path, method = 'GET', data) {
+      const response = await fetch('/api/v1/todos' + path, {
+        method,
+        headers: data === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: data === undefined ? undefined : JSON.stringify(data),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || '请求失败，请稍后重试。');
+      return result.data;
+    }
+
+    function resetForm() {
+      editingId = null;
+      $('#todo-form').reset();
+      $('#form-heading').textContent = '新增待办';
+      $('#submit').textContent = '添加待办';
+      $('#cancel').hidden = true;
+    }
+
+    async function loadTodos() {
+      const query = new URLSearchParams({ limit, offset });
+      if ($('#filter').value !== '') query.set('completed', $('#filter').value);
+      const data = await request('?' + query);
+      total = data.total;
+      if (offset > 0 && data.items.length === 0) {
+        offset = Math.max(0, Math.ceil(total / limit) - 1) * limit;
+        return loadTodos();
+      }
+      $('#todos').replaceChildren();
+      $('#count').textContent = `共 ${total} 项`;
+      $('#page').textContent = `第 ${offset / limit + 1} / ${Math.max(1, Math.ceil(total / limit))} 页`;
+      $('#empty').hidden = data.items.length > 0;
+      $('#empty').textContent = '暂无待办，添加一件想完成的事吧。';
+      for (const todo of data.items) {
+        const row = $('#todo-template').content.firstElementChild.cloneNode(true);
+        row.classList.toggle('done', todo.completed);
+        row.querySelector('.title').textContent = todo.title;
+        row.querySelector('.description').textContent = todo.description || '';
+        row.querySelector('.description').hidden = !todo.description;
+        row.querySelector('.date').textContent = '创建于 ' + new Date(todo.created_at).toLocaleString('zh-CN');
+        const checkbox = row.querySelector('.toggle');
+        checkbox.checked = todo.completed;
+        checkbox.setAttribute('aria-label', `将“${todo.title}”标记为${todo.completed ? '未完成' : '已完成'}`);
+        checkbox.addEventListener('change', () => run(async () => {
+          try {
+            await request('/' + todo.id, 'PUT', { completed: checkbox.checked });
+          } catch (error) {
+            checkbox.checked = todo.completed;
+            throw error;
+          }
+          await loadTodos();
+          notify('状态已更新。');
+        }));
+        row.querySelector('.edit').addEventListener('click', () => {
+          editingId = todo.id;
+          $('#title').value = todo.title;
+          $('#description').value = todo.description || '';
+          $('#form-heading').textContent = '编辑待办';
+          $('#submit').textContent = '保存修改';
+          $('#cancel').hidden = false;
+          notify('');
+          $('#title').focus();
+        });
+        row.querySelector('.delete').addEventListener('click', () => run(async () => {
+          await request('/' + todo.id, 'DELETE');
+          if (editingId === todo.id) resetForm();
+          await loadTodos();
+          notify('待办已删除。');
+        }));
+        $('#todos').append(row);
+      }
+    }
+
+    async function run(action) {
+      if (busy) return;
+      setBusy(true);
+      notify('');
+      try {
+        await action();
+      } catch (error) {
+        notify(error.message || '无法连接服务，请检查服务是否正在运行。', true);
+        if (!$('#todos').children.length) $('#empty').textContent = '加载失败，请点击刷新重试。';
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    $('#todo-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const title = $('#title').value.trim();
+      if (!title) {
+        notify('请输入待办标题。', true);
+        $('#title').focus();
+        return;
+      }
+      run(async () => {
+        const data = { title, description: $('#description').value.trim() };
+        await request(editingId ? '/' + editingId : '', editingId ? 'PUT' : 'POST', data);
+        resetForm();
+        offset = 0;
+        await loadTodos();
+        notify('待办已保存。');
+      });
+    });
+    $('#cancel').addEventListener('click', () => { resetForm(); notify(''); });
+    $('#filter').addEventListener('change', () => run(async () => { offset = 0; await loadTodos(); }));
+    $('#refresh').addEventListener('click', () => run(loadTodos));
+    $('#previous').addEventListener('click', () => run(async () => { offset -= limit; await loadTodos(); }));
+    $('#next').addEventListener('click', () => run(async () => { offset += limit; await loadTodos(); }));
+    run(loadTodos);
+  </script>
+</body>
+</html>

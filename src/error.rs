@@ -10,6 +10,8 @@ use axum::{
 use serde_json::json;
 use thiserror::Error;
 
+use crate::logging;
+
 /// 应用错误枚举
 #[derive(Debug, Error)]
 pub enum AppError {
@@ -34,7 +36,7 @@ impl IntoResponse for AppError {
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, "BAD_REQUEST", msg.clone()),
             AppError::Internal(msg) => {
                 // 内部错误记录日志，但不向客户端暴露详细信息
-                tracing::error!("Internal error: {}", msg);
+                logging::error!(error = %msg, "internal server error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "INTERNAL_ERROR",

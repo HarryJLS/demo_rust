@@ -15,6 +15,7 @@ use axum::{
 use uuid::Uuid;
 
 use crate::error::AppResult;
+use crate::logging;
 use crate::model::{CreateTodoRequest, ListTodoQuery, Todo, UpdateTodoRequest};
 use crate::response::{ApiResponse, PageResponse};
 use crate::store::TodoStore;
@@ -24,9 +25,9 @@ pub fn todo_routes() -> Router<TodoStore> {
     Router::new()
         .route("/todos", post(create_todo))
         .route("/todos", get(list_todos))
-        .route("/todos/{id}", get(get_todo))
-        .route("/todos/{id}", put(update_todo))
-        .route("/todos/{id}", delete(delete_todo))
+        .route("/todos/:id", get(get_todo))
+        .route("/todos/:id", put(update_todo))
+        .route("/todos/:id", delete(delete_todo))
 }
 
 /// 创建 Todo
@@ -34,8 +35,8 @@ async fn create_todo(
     State(store): State<TodoStore>,
     Json(req): Json<CreateTodoRequest>,
 ) -> AppResult<ApiResponse<Todo>> {
-    tracing::info!("Creating todo: {:?}", req);
     let todo = store.create(req)?;
+    logging::info!(todo_id = %todo.id, "todo created");
     Ok(ApiResponse::success(todo))
 }
 
@@ -49,7 +50,7 @@ async fn list_todos(
     State(store): State<TodoStore>,
     Query(query): Query<ListTodoQuery>,
 ) -> AppResult<ApiResponse<PageResponse<Todo>>> {
-    tracing::info!("Listing todos with query: {:?}", query);
+    logging::debug!(?query, "listing todos");
     let limit = query.limit.unwrap_or(20);
     let offset = query.offset.unwrap_or(0);
     let (items, total) = store.list(query)?;
@@ -62,7 +63,7 @@ async fn get_todo(
     State(store): State<TodoStore>,
     Path(id): Path<Uuid>,
 ) -> AppResult<ApiResponse<Todo>> {
-    tracing::info!("Getting todo: {}", id);
+    logging::debug!(todo_id = %id, "getting todo");
     let todo = store.get(id)?;
     Ok(ApiResponse::success(todo))
 }
@@ -73,8 +74,8 @@ async fn update_todo(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateTodoRequest>,
 ) -> AppResult<ApiResponse<Todo>> {
-    tracing::info!("Updating todo {}: {:?}", id, req);
     let todo = store.update(id, req)?;
+    logging::info!(todo_id = %id, "todo updated");
     Ok(ApiResponse::success(todo))
 }
 
@@ -83,7 +84,7 @@ async fn delete_todo(
     State(store): State<TodoStore>,
     Path(id): Path<Uuid>,
 ) -> AppResult<ApiResponse<()>> {
-    tracing::info!("Deleting todo: {}", id);
     store.delete(id)?;
+    logging::info!(todo_id = %id, "todo deleted");
     Ok(ApiResponse::success(()))
 }

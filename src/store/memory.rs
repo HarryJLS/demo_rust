@@ -9,6 +9,19 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use uuid::Uuid;
 
+/// 校验标题：非空，并去掉首尾空白
+fn validate_title(title: String) -> AppResult<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::BadRequest("title must not be empty".to_string()));
+    }
+    if trimmed.len() == title.len() {
+        Ok(title)
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
 /// Todo 内存存储
 ///
 /// 使用 Arc<RwLock<HashMap>> 实现线程安全的共享状态，
@@ -27,7 +40,7 @@ impl TodoStore {
 
     /// 创建新的 Todo
     pub fn create(&self, req: CreateTodoRequest) -> AppResult<Todo> {
-        let todo = Todo::new(req.title, req.description);
+        let todo = Todo::new(validate_title(req.title)?, req.description);
         let mut store = self
             .inner
             .write()
@@ -71,7 +84,7 @@ impl TodoStore {
             .collect();
 
         // 按创建时间倒序排列
-        todos.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        todos.sort_by_key(|todo| std::cmp::Reverse((todo.created_at, todo.id)));
 
         let total = todos.len();
         let offset = query.offset.unwrap_or(0);
@@ -87,6 +100,7 @@ impl TodoStore {
     ///
     /// 仅更新请求中提供的字段，未提供的字段保持原值。
     pub fn update(&self, id: Uuid, req: UpdateTodoRequest) -> AppResult<Todo> {
+        let title = req.title.map(validate_title).transpose()?;
         let mut store = self
             .inner
             .write()
@@ -97,7 +111,7 @@ impl TodoStore {
             .ok_or_else(|| AppError::NotFound(format!("Todo with id {} not found", id)))?;
 
         // 部分更新：仅更新有值的字段
-        if let Some(title) = req.title {
+        if let Some(title) = title {
             todo.title = title;
         }
         if let Some(description) = req.description {
