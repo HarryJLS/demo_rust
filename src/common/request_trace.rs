@@ -12,13 +12,18 @@ use tokio::task::JoinHandle;
 use tracing::{instrument::WithSubscriber, Instrument};
 use uuid::Uuid;
 
-use crate::logging;
+use super::logging;
 
 #[cfg(test)]
 mod tests;
 
 pub const TRACE_ID_HEADER: &str = "x-trace-id";
 const MAX_TRACE_ID_LENGTH: usize = 128;
+
+/// 生成 UUID v4 的无横杠形式：32 位小写十六进制字符串。
+pub fn generate_trace_id() -> String {
+    Uuid::new_v4().simple().to_string()
+}
 
 tokio::task_local! {
     static CURRENT_TRACE: TraceContext;
@@ -44,7 +49,7 @@ impl TraceContext {
         });
         let header_value = match (value, values.next()) {
             (Some(value), None) => value.clone(),
-            _ => HeaderValue::from_str(&Uuid::new_v4().simple().to_string())
+            _ => HeaderValue::from_str(&generate_trace_id())
                 .expect("UUID is a valid HTTP header value"),
         };
         Self { header_value }

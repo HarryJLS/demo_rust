@@ -56,6 +56,9 @@ async fn generates_unique_ids_for_missing_invalid_and_duplicate_headers() {
         let response = health_with_headers(headers).await;
         let id = response.headers()[TRACE_ID_HEADER].to_str().unwrap();
         assert_eq!(id.len(), 32);
+        assert!(id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')));
         assert_eq!(Uuid::parse_str(id).unwrap().get_version_num(), 4);
         assert!(seen.insert(id.to_string()));
     }

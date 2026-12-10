@@ -6,10 +6,17 @@
 
 use std::{any::Any, panic::AssertUnwindSafe};
 
-use axum::{extract::Request, middleware::Next, response::Response};
+use axum::{
+    extract::Request,
+    http::StatusCode,
+    middleware::Next,
+    response::{IntoResponse, Response},
+    Json,
+};
 use futures_util::FutureExt;
+use serde_json::json;
 
-use crate::{error::internal_error_response, logging};
+use super::logging;
 
 /// 覆盖 handler、参数提取和内层中间件中的同步及异步 panic。
 pub async fn middleware(request: Request, next: Next) -> Response {
@@ -37,4 +44,16 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
     } else {
         "non-string panic payload"
     }
+}
+
+/// 全局异常和业务内部错误共用的固定 500 响应。
+pub(crate) fn internal_error_response() -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({
+            "code": "INTERNAL_ERROR",
+            "message": "Internal server error",
+        })),
+    )
+        .into_response()
 }

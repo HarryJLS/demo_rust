@@ -1,14 +1,13 @@
 //! 运行：cargo run --example seaorm_demo
 //! Tokio 异步任务 + Serde JSON + SeaORM SQLite CRUD + tracing 链路日志。
 
-use demo_rust::logging;
+use demo_rust::common::{logging, request_trace::generate_trace_id};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectOptions, ConnectionTrait, Database, DbErr, EntityTrait,
     IntoActiveModel, QueryFilter, Schema, Set,
 };
 use serde::{Deserialize, Serialize};
 use tracing::Instrument;
-use uuid::Uuid;
 
 mod entity {
     use sea_orm::entity::prelude::*;
@@ -47,7 +46,7 @@ struct DemoResult {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     logging::init()?;
-    let trace_id = Uuid::new_v4().simple().to_string();
+    let trace_id = generate_trace_id();
     let span = tracing::info_span!("seaorm_demo", %trace_id);
     let result = run_demo().instrument(span).await?;
     // Serde 将 ORM 查询结果序列化为 JSON。

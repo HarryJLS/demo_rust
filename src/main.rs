@@ -2,7 +2,7 @@
 //!
 //! 基于 Axum 框架的 RESTful API 服务，提供 Todo 列表的增删改查功能。
 
-use demo_rust::{app, logging};
+use demo_rust::{app, common::logging};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

@@ -6,7 +6,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use demo_rust::{
+use demo_rust::common::{
     logging,
     request_trace::{self, current, spawn, TraceContext, TRACE_ID_HEADER},
 };

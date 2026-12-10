@@ -17,20 +17,23 @@
 ```text
 src/
   main.rs                 服务启动、配置读取、日志初始化、优雅退出
-  lib.rs                  app() 路由组装、共享状态、中间件挂载
+  lib.rs                  app() 路由组装、共享状态、公共工具导出
+  common/
+    mod.rs                公共工具入口、with_global_middleware 中间件组装
+    logging.rs            统一日志工具
+    request_trace.rs      traceId 中间件、上下文、异步任务传递
+    request_trace/tests.rs 请求头、错误响应、上下文单元测试
+    exception.rs          全局请求 panic 捕获与统一 500 响应
   handler/                HTTP 路由和请求处理器
   model/                  Todo 实体、创建/更新请求、查询参数
   store/                  TodoStore 内存存储和业务数据操作
   response.rs             ApiResponse、PageResponse
   error.rs                AppError、AppResult 和 HTTP 错误转换
-  exception.rs            全局请求 panic 捕获与统一 500 响应
-  logging.rs              统一日志工具
-  request_trace.rs        traceId 中间件、上下文、异步任务传递
-  request_trace/tests.rs  请求头、错误响应、上下文单元测试
   tests.rs                页面、健康检查和 Todo API 测试
 static/index.html         中文待办页面、CSS 和原生 JavaScript
 examples/seaorm_demo.rs   Tokio + Serde + SeaORM 数据库示例
 tests/trace_logging.rs    并发请求、任务、下游服务的日志链路集成测试
+tests/trace_http.rs       真实 TCP/HTTP 跨服务链路验证
 tests/global_exception.rs panic 捕获、错误日志、traceId 和响应验证
 README.md                运行、接口和工具使用说明
 ```
@@ -39,9 +42,9 @@ README.md                运行、接口和工具使用说明
 
 ```text
 main.rs 启动 Tokio、初始化日志、绑定监听地址
-  -> lib.rs::app() 构建 Router 和 TodoStore，with_global_middleware 挂载全局处理
-  -> request_trace::middleware 校验/生成 traceId、创建请求 span
-  -> exception::middleware 保护内层请求 future，捕获 panic
+  -> lib.rs::app() 构建 Router 和 TodoStore，common::with_global_middleware 挂载全局处理
+  -> common::request_trace::middleware 校验/生成 traceId、创建请求 span
+  -> common::exception::middleware 保护内层请求 future，捕获 panic
   -> handler 提取 State / Path / Query / Json
   -> store 校验标题、执行数据操作
   -> ApiResponse / AppError 转为 HTTP 响应
@@ -63,15 +66,18 @@ main.rs 启动 Tokio、初始化日志、绑定监听地址
 
 ## 日志与 traceId
 
+- 日志、traceId 和异常处理统一放在 `common` 层，通过 `crate::common` 或 `demo_rust::common` 引用；公共层不依赖业务 handler、model、store 或 AppError。
 - 在程序入口调用一次 `logging::init()`；业务代码通过 `logging::info!`、`debug!`、`warn!`、`error!` 等宏输出日志。
 - 使用结构化字段记录业务 ID 和事件，避免打印整个请求体或敏感数据。
 - `RUST_LOG` 控制过滤规则，默认 INFO；`LOG_FORMAT` 支持 `text`（默认）和 `json`。日志写入 stderr。
 - 中间件接受单个 `x-trace-id`，允许 1–128 个 ASCII 字母、数字、`-`、`_`、`.`；缺失、非法或重复时生成 32 位无连字符 UUID v4。
+- 本服务生成 traceId 统一使用 `common::request_trace::generate_trace_id()`，内部为 `Uuid::new_v4().simple().to_string()`；Web 请求与示例共用，输出 32 位小写十六进制字符串。
 - 中间件将规范化后的 ID 写入请求头、`Extension<TraceContext>` 和响应头；成功、业务错误、参数错误、404 与 405 都需要覆盖。
 - 请求 span 包含 `trace_id`、`method`、`path`；结束日志记录 `status`、`latency_ms`。4xx 使用 WARN，5xx 使用 ERROR，其余使用 INFO。
 - 业务层通过 `request_trace::current()` 获取上下文，请求外返回 `None`。不要使用全局可变变量保存当前请求的 ID。
 - 请求内新建任务使用 `request_trace::spawn`，继承任务局部上下文、当前 span 和 subscriber；处理返回的 `JoinHandle`。普通 `tokio::spawn` 不自动继承这些上下文。
 - 调用下游 HTTP 服务时，使用 `TraceContext::inject_into` 写入请求头，再发送请求。
+- 出站 HTTP 客户端不会自动携带任务上下文中的 ID；上下游统一使用 `x-trace-id`。当前不解析 `traceparent`、`b3` 或 `traceId` 头。
 - 异步 span 使用 `.instrument(...)` / `.in_current_span()`；不要在跨 `.await` 的代码中持有 `span.enter()` guard。
 
 ## 数据库示例
@@ -101,4 +107,4 @@ cargo test --all-targets --locked
 
 `--all-targets` 会覆盖数据库示例中的测试。日志与全局异常集成测试在各自独立的测试进程中初始化全局 subscriber，以验证实际日志的 traceId 关联，避免其他单元测试影响日志采集。
 
-修改数据库示例后实际运行 `cargo run --example seaorm_demo --locked`；修改前端后验证页面交互。链路逻辑变更需验证合法 ID 的保留、非法 ID 的生成、错误响应回传及并发隔离。
+修改数据库示例后实际运行 `cargo run --example seaorm_demo --locked`；修改前端后验证页面交互。链路逻辑变更需验证合法 ID 的保留、非法 ID 的生成、错误响应回传及并发隔离；`trace_http` 测试使用 reqwest 测试依赖和临时本地端口验证真实网络调用。

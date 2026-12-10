@@ -9,7 +9,7 @@ use axum::{
     routing::get,
     Router,
 };
-use demo_rust::{request_trace, with_global_middleware};
+use demo_rust::common::{request_trace, with_global_middleware};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 

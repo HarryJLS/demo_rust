@@ -20,12 +20,16 @@ APP_ADDR=0.0.0.0:3000 RUST_LOG=demo_rust=info cargo run
 
 数据使用线程安全的内存存储，重启后会清空。
 
+## 公共工具层
+
+日志、traceId 和全局异常处理统一放在 `src/common/`，业务代码通过 `demo_rust::common` 引用。`common::with_global_middleware` 集中管理中间件顺序；公共层不依赖业务模型、处理器或存储。
+
 ## 统一日志与 traceId
 
-`src/logging.rs` 封装日志初始化，并统一导出 `debug!`、`info!`、`warn!`、`error!`、`trace!`。启动时调用一次 `logging::init()`，业务层使用结构化字段输出日志：
+`src/common/logging.rs` 封装日志初始化，并统一导出 `debug!`、`info!`、`warn!`、`error!`、`trace!`。启动时调用一次 `logging::init()`，业务层使用结构化字段输出日志：
 
 ```rust
-use demo_rust::logging;
+use demo_rust::common::logging;
 
 logging::info!(todo_id = %todo.id, "todo created");
 ```
@@ -38,12 +42,14 @@ LOG_FORMAT=json RUST_LOG=info cargo run
 
 每个 HTTP 请求的日志 span 包含 `trace_id`、`method`、`path`；请求结束日志包含 `status` 和 `latency_ms`。请求处理中的业务日志自动关联同一 span。4xx 请求记录 WARN，5xx 请求记录 ERROR，其余记录 INFO。
 
-`src/request_trace.rs` 的中间件统一管理 `x-trace-id`：
+`src/common/request_trace.rs` 的中间件统一管理 `x-trace-id`：
 
 - 接收上游传入的 ID；缺失、不合法或重复时生成新的 UUID v4（32 位无连字符）。
 - 上游 ID 支持 1–128 个 ASCII 字母、数字、`-`、`_`、`.`。
 - 将 ID 写入请求头和请求扩展，并通过响应头返回，包括 404 和参数解析错误响应。
 - 在请求内通过 `request_trace::current()` 获取上下文，或在 handler 中提取 `Extension<TraceContext>`。
+
+本服务生成 traceId 时统一调用 `common::request_trace::generate_trace_id()`，内部使用 `Uuid::new_v4().simple().to_string()`，得到 32 位小写十六进制字符串（UUID 去掉横杠）。Web 请求和数据库示例共用该方法。
 
 ```bash
 curl -i http://127.0.0.1:8080/health -H 'x-trace-id: order-123'
@@ -54,7 +60,7 @@ curl -i http://127.0.0.1:8080/health -H 'x-trace-id: order-123'
 调用下游服务时，将当前上下文注入 HTTP 客户端的请求头，再发送请求：
 
 ```rust
-use demo_rust::request_trace;
+use demo_rust::common::request_trace;
 
 if let Some(context) = request_trace::current() {
     context.inject_into(outgoing_request.headers_mut());
@@ -64,7 +70,7 @@ if let Some(context) = request_trace::current() {
 在请求内启动异步任务，使用封装的 `spawn` 传递 traceId 和日志 span，并等待任务完成：
 
 ```rust
-use demo_rust::{logging, request_trace};
+use demo_rust::common::{logging, request_trace};
 
 let task = request_trace::spawn(async {
     logging::info!("running background work");
@@ -75,9 +81,35 @@ let trace_id = task.await?;
 
 普通 `tokio::spawn` 不会自动继承请求上下文。请求外的 `current()` 返回 `None`，可避免并发请求之间混用 ID。
 
+### 跨服务传递条件
+
+其他服务调用本服务时，只要发送合法的 `x-trace-id`，本服务就会自动沿用它；未提供、非法或重复的 ID 会被替换为新生成的 ID。HTTP 请求头名称不区分大小写。
+
+本服务调用其他服务时，必须将当前上下文通过 `inject_into` 写入出站请求头；普通 HTTP 客户端不会自动继承日志 span 或任务上下文中的 ID。下游也需要识别并沿用同一个 `x-trace-id`。
+
+如果使用 reqwest，可先构建请求再注入：
+
+```rust
+use demo_rust::common::request_trace;
+
+let mut outgoing_request = client.get(url).build()?;
+if let Some(context) = request_trace::current() {
+    context.inject_into(outgoing_request.headers_mut());
+}
+let response = client.execute(outgoing_request).await?;
+```
+
+reqwest 当前作为测试依赖使用，业务代码采用该客户端时需添加对应运行时依赖。当前协议只解析 `x-trace-id`，不会从 `traceparent`、`b3` 或名为 `traceId` 的头自动提取 ID；网关或其他服务使用这些协议时，需要先约定或适配头格式。
+
+`tests/trace_http.rs` 使用两个真实本地 HTTP 服务，覆盖入站 ID 的保留和生成、异步任务中的出站注入、未注入时的链路断开，以及并发调用的 ID 隔离：
+
+```bash
+cargo test --test trace_http --locked
+```
+
 ## 全局异常捕获
 
-`src/exception.rs` 捕获 HTTP 请求处理期间的 panic，包括 handler、参数提取和内层中间件，以及 `.await` 之后发生的 panic。应用通过 `with_global_middleware` 统一挂载，执行顺序为链路中间件 → 异常捕获 → 路由处理。
+`src/common/exception.rs` 捕获 HTTP 请求处理期间的 panic，包括 handler、参数提取和内层中间件，以及 `.await` 之后发生的 panic。应用通过 `with_global_middleware` 统一挂载，执行顺序为链路中间件 → 异常捕获 → 路由处理。
 
 捕获后返回 HTTP 500，并复用业务内部错误的 JSON 格式：
 
@@ -91,7 +123,7 @@ let trace_id = task.await?;
 
 ```rust
 use axum::{routing::get, Router};
-use demo_rust::with_global_middleware;
+use demo_rust::common::with_global_middleware;
 
 let app = with_global_middleware(
     Router::new().route("/health", get(|| async { "ok" })),
@@ -172,9 +204,11 @@ curl -X PUT 'http://127.0.0.1:8080/api/v1/todos/<id>' \
 src/
   main.rs          # 启动服务
   lib.rs           # 页面路由和共享状态
-  logging.rs       # 统一日志工具
-  request_trace.rs # traceId 中间件、上下文与任务传递
-  exception.rs     # 全局请求 panic 捕获与统一 500 响应
+  common/          # 公共工具和统一中间件入口
+    mod.rs         # with_global_middleware 统一组装中间件
+    logging.rs     # 日志工具
+    request_trace.rs # traceId 上下文与任务传递
+    exception.rs   # 全局请求 panic 捕获
   handler/         # Todo HTTP 接口
   model/           # 数据模型和请求参数
   store/           # 内存存储
@@ -183,6 +217,7 @@ src/
 static/index.html  # 页面、样式和交互脚本
 examples/seaorm_demo.rs # Tokio + Serde + SeaORM SQLite 示例
 tests/trace_logging.rs # 并发链路与实际日志采集验证
+tests/trace_http.rs # 真实 TCP/HTTP 跨服务验证
 tests/global_exception.rs # panic 捕获、traceId 和响应验证
 ```
 

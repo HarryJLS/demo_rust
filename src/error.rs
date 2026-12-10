@@ -10,7 +10,7 @@ use axum::{
 use serde_json::json;
 use thiserror::Error;
 
-use crate::logging;
+use crate::common::{exception::internal_error_response, logging};
 
 /// 应用错误枚举
 #[derive(Debug, Error)]
@@ -52,15 +52,3 @@ impl IntoResponse for AppError {
 
 /// 应用级 Result 类型别名
 pub type AppResult<T> = Result<T, AppError>;
-
-/// 业务内部错误与全局 panic 共用的 500 响应，确保不会泄露异常详情。
-pub(crate) fn internal_error_response() -> Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(json!({
-            "code": "INTERNAL_ERROR",
-            "message": "Internal server error",
-        })),
-    )
-        .into_response()
-}
