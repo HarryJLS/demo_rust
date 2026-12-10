@@ -37,11 +37,7 @@ impl IntoResponse for AppError {
             AppError::Internal(msg) => {
                 // 内部错误记录日志，但不向客户端暴露详细信息
                 logging::error!(error = %msg, "internal server error");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "INTERNAL_ERROR",
-                    "Internal server error".to_string(),
-                )
+                return internal_error_response();
             }
         };
 
@@ -56,3 +52,15 @@ impl IntoResponse for AppError {
 
 /// 应用级 Result 类型别名
 pub type AppResult<T> = Result<T, AppError>;
+
+/// 业务内部错误与全局 panic 共用的 500 响应，确保不会泄露异常详情。
+pub(crate) fn internal_error_response() -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({
+            "code": "INTERNAL_ERROR",
+            "message": "Internal server error",
+        })),
+    )
+        .into_response()
+}

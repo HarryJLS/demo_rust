@@ -23,6 +23,7 @@ src/
   store/                  TodoStore 内存存储和业务数据操作
   response.rs             ApiResponse、PageResponse
   error.rs                AppError、AppResult 和 HTTP 错误转换
+  exception.rs            全局请求 panic 捕获与统一 500 响应
   logging.rs              统一日志工具
   request_trace.rs        traceId 中间件、上下文、异步任务传递
   request_trace/tests.rs  请求头、错误响应、上下文单元测试
@@ -30,6 +31,7 @@ src/
 static/index.html         中文待办页面、CSS 和原生 JavaScript
 examples/seaorm_demo.rs   Tokio + Serde + SeaORM 数据库示例
 tests/trace_logging.rs    并发请求、任务、下游服务的日志链路集成测试
+tests/global_exception.rs panic 捕获、错误日志、traceId 和响应验证
 README.md                运行、接口和工具使用说明
 ```
 
@@ -37,8 +39,9 @@ README.md                运行、接口和工具使用说明
 
 ```text
 main.rs 启动 Tokio、初始化日志、绑定监听地址
-  -> lib.rs::app() 构建 Router 和 TodoStore
+  -> lib.rs::app() 构建 Router 和 TodoStore，with_global_middleware 挂载全局处理
   -> request_trace::middleware 校验/生成 traceId、创建请求 span
+  -> exception::middleware 保护内层请求 future，捕获 panic
   -> handler 提取 State / Path / Query / Json
   -> store 校验标题、执行数据操作
   -> ApiResponse / AppError 转为 HTTP 响应
@@ -54,6 +57,9 @@ main.rs 启动 Tokio、初始化日志、绑定监听地址
 - 更新仅修改提供的字段；空标题返回 400，资源不存在返回 404。内存数据在重启后清空。
 - 成功响应包含 `code: 0`、`message`、`data`；分页数据包含 `items`、`total`、`limit`、`offset`。
 - 业务错误通过 `AppError` 转换；框架参数解析错误沿用 axum 的默认响应。内部错误详情只写日志。
+- 全局中间件统一使用 `with_global_middleware` 挂载，保证 traceId 在异常捕获前初始化、捕获后的 500 响应也经过链路日志与响应头处理。
+- panic 记录 ERROR 日志和 `panic_message`，返回与业务内部错误共用的固定 500 JSON。不要将异常详情写入客户端响应，也不要添加用于触发 panic 的生产路由。
+- 异常捕获保护响应生成前的请求 future；`panic=abort`、响应流中的异常及独立任务的 `JoinError` 不在捕获范围，调用方需要处理。捕获不会回滚已完成的写入。
 
 ## 日志与 traceId
 
@@ -93,6 +99,6 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --all-targets --locked
 ```
 
-`--all-targets` 会覆盖数据库示例中的测试。日志集成测试在独立测试进程中初始化全局 subscriber，以验证实际日志的 traceId 关联，避免其他单元测试影响日志采集。
+`--all-targets` 会覆盖数据库示例中的测试。日志与全局异常集成测试在各自独立的测试进程中初始化全局 subscriber，以验证实际日志的 traceId 关联，避免其他单元测试影响日志采集。
 
 修改数据库示例后实际运行 `cargo run --example seaorm_demo --locked`；修改前端后验证页面交互。链路逻辑变更需验证合法 ID 的保留、非法 ID 的生成、错误响应回传及并发隔离。

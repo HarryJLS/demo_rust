@@ -75,6 +75,37 @@ let trace_id = task.await?;
 
 普通 `tokio::spawn` 不会自动继承请求上下文。请求外的 `current()` 返回 `None`，可避免并发请求之间混用 ID。
 
+## 全局异常捕获
+
+`src/exception.rs` 捕获 HTTP 请求处理期间的 panic，包括 handler、参数提取和内层中间件，以及 `.await` 之后发生的 panic。应用通过 `with_global_middleware` 统一挂载，执行顺序为链路中间件 → 异常捕获 → 路由处理。
+
+捕获后返回 HTTP 500，并复用业务内部错误的 JSON 格式：
+
+```json
+{"code":"INTERNAL_ERROR","message":"Internal server error"}
+```
+
+响应头保留 `x-trace-id`。异常详情通过 ERROR 日志中的 `panic_message` 记录，关联当前请求 span，响应不暴露异常内容。业务 `AppError` 及 axum 参数解析错误仍按原有方式处理。
+
+需要给其他路由应用同样的全局处理时：
+
+```rust
+use axum::{routing::get, Router};
+use demo_rust::with_global_middleware;
+
+let app = with_global_middleware(
+    Router::new().route("/health", get(|| async { "ok" })),
+);
+```
+
+捕获范围是响应生成前的请求 future；不能捕获 `panic=abort`、已开始发送的流式响应中的 panic，也不能代替独立 Tokio 任务的 `JoinError` 处理。调用方应检查 `JoinHandle` 的结果；捕获 panic 不会回滚已经完成的数据操作。
+
+验证同步、异步、字符串及非字符串 panic、traceId 关联和异常后的正常请求：
+
+```bash
+cargo test --test global_exception --locked
+```
+
 ## Tokio + Serde + SeaORM 数据库示例
 
 运行独立示例：
@@ -143,6 +174,7 @@ src/
   lib.rs           # 页面路由和共享状态
   logging.rs       # 统一日志工具
   request_trace.rs # traceId 中间件、上下文与任务传递
+  exception.rs     # 全局请求 panic 捕获与统一 500 响应
   handler/         # Todo HTTP 接口
   model/           # 数据模型和请求参数
   store/           # 内存存储
@@ -151,6 +183,7 @@ src/
 static/index.html  # 页面、样式和交互脚本
 examples/seaorm_demo.rs # Tokio + Serde + SeaORM SQLite 示例
 tests/trace_logging.rs # 并发链路与实际日志采集验证
+tests/global_exception.rs # panic 捕获、traceId 和响应验证
 ```
 
 ## 检查
