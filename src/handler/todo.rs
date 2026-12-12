@@ -21,6 +21,8 @@ use crate::response::{ApiResponse, PageResponse};
 use crate::store::TodoStore;
 
 /// 构建 Todo 相关路由
+/// Path、Query、Json 提取失败时由 axum 直接返回默认错误响应；
+/// 提取成功后的业务校验和数据操作交给 TodoStore。
 pub fn todo_routes() -> Router<TodoStore> {
     Router::new()
         .route("/todos", post(create_todo))

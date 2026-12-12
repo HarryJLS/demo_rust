@@ -130,6 +130,7 @@
     }
 
     function setBusy(value) {
+      // 请求期间禁用交互；恢复后仍按分页边界决定上一页、下一页是否可用。
       busy = value;
       document.querySelectorAll('button, input, textarea, select').forEach((element) => {
         element.disabled = value;
@@ -164,6 +165,7 @@
       const data = await request('?' + query);
       total = data.total;
       if (offset > 0 && data.items.length === 0) {
+        // 删除或状态筛选可能使当前页变空，回退到最后一个有效页后重新加载。
         offset = Math.max(0, Math.ceil(total / limit) - 1) * limit;
         return loadTodos();
       }
@@ -175,6 +177,7 @@
       for (const todo of data.items) {
         const row = $('#todo-template').content.firstElementChild.cloneNode(true);
         row.classList.toggle('done', todo.completed);
+        // 用户输入按纯文本渲染，避免标题和备注被解析为 HTML。
         row.querySelector('.title').textContent = todo.title;
         row.querySelector('.description').textContent = todo.description || '';
         row.querySelector('.description').hidden = !todo.description;
@@ -186,6 +189,7 @@
           try {
             await request('/' + todo.id, 'PUT', { completed: checkbox.checked });
           } catch (error) {
+            // 复选框已先改变外观，请求失败时恢复服务端上次确认的状态。
             checkbox.checked = todo.completed;
             throw error;
           }
@@ -213,6 +217,7 @@
     }
 
     async function run(action) {
+      // 将写入和随后的列表刷新作为一次操作，统一防重入、报错和恢复控件。
       if (busy) return;
       setBusy(true);
       notify('');

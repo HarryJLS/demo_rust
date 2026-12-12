@@ -26,6 +26,8 @@ fn validate_title(title: String) -> AppResult<String> {
 ///
 /// 使用 Arc<RwLock<HashMap>> 实现线程安全的共享状态，
 /// 支持多个请求并发读取，写入时独占锁。
+/// 克隆存储只克隆共享句柄；数据不持久化，重启后清空。
+/// 所有操作同步完成，持锁期间不执行 await；锁中毒转换为内部错误。
 #[derive(Debug, Clone, Default)]
 pub struct TodoStore {
     inner: Arc<RwLock<HashMap<Uuid, Todo>>>,
@@ -63,14 +65,15 @@ impl TodoStore {
 
     /// 查询 Todo 列表
     ///
-    /// 支持按完成状态过滤，返回按创建时间倒序排列的结果。
+    /// 先按完成状态过滤，再按创建时间和 ID 倒序排序，最后分页。
+    /// 返回值的第二项为筛选后的总数，不受分页影响。
     pub fn list(&self, query: ListTodoQuery) -> AppResult<(Vec<Todo>, usize)> {
         let store = self
             .inner
             .read()
             .map_err(|e| AppError::Internal(e.to_string()))?;
 
-        // 根据查询条件过滤
+        // 从共享存储克隆结果，返回的数据不借用锁内的实体。
         let mut todos: Vec<Todo> = store
             .values()
             .filter(|todo| {
@@ -83,9 +86,10 @@ impl TodoStore {
             .cloned()
             .collect();
 
-        // 按创建时间倒序排列
+        // 时间相同时用 ID 打破平局，避免 HashMap 的无序遍历影响分页顺序。
         todos.sort_by_key(|todo| std::cmp::Reverse((todo.created_at, todo.id)));
 
+        // 在分页前计数；即使 offset 超出范围，仍返回筛选后的总数。
         let total = todos.len();
         let offset = query.offset.unwrap_or(0);
         let limit = query.limit.unwrap_or(20);
@@ -100,6 +104,8 @@ impl TodoStore {
     ///
     /// 仅更新请求中提供的字段，未提供的字段保持原值。
     pub fn update(&self, id: Uuid, req: UpdateTodoRequest) -> AppResult<Todo> {
+        // transpose 将 Option<Result<_>> 转为 Result<Option<_>>；校验失败时
+        // 在获取写锁和修改任何字段之前返回，避免产生部分更新。
         let title = req.title.map(validate_title).transpose()?;
         let mut store = self
             .inner

@@ -21,6 +21,7 @@ use super::logging;
 /// 覆盖 handler、参数提取和内层中间件中的同步及异步 panic。
 pub async fn middleware(request: Request, next: Next) -> Response {
     // 连 next.run 的构造也放入被保护的 future 中，捕获任一 poll 发生的 panic。
+    // AssertUnwindSafe 仅允许设置捕获边界，并不保证 panic 后业务状态已恢复。
     match AssertUnwindSafe(async move { next.run(request).await })
         .catch_unwind()
         .await

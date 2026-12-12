@@ -5,7 +5,7 @@
 use axum::{http::StatusCode, response::IntoResponse, Json};
 use serde::Serialize;
 
-/// 统一 API 响应结构
+/// 成功响应结构；业务错误由 AppError 单独转换为 HTTP 响应。
 #[derive(Debug, Serialize)]
 pub struct ApiResponse<T: Serialize> {
     /// 业务状态码，0 表示成功
@@ -38,7 +38,7 @@ impl<T: Serialize> IntoResponse for ApiResponse<T> {
 pub struct PageResponse<T: Serialize> {
     /// 数据列表
     pub items: Vec<T>,
-    /// 总数量
+    /// 筛选后的总数量，不是当前页 items 的长度。
     pub total: usize,
     /// 每页数量
     pub limit: usize,

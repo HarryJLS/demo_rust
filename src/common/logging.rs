@@ -18,6 +18,7 @@ pub fn init() -> Result<(), Box<dyn Error + Send + Sync>> {
             .with(
                 tracing_subscriber::fmt::layer()
                     .json()
+                    // 将请求及嵌套任务的 span 字段一并输出，便于按 trace_id 检索。
                     .with_current_span(true)
                     .with_span_list(true)
                     .with_writer(std::io::stderr)

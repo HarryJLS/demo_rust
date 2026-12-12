@@ -21,6 +21,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 async fn shutdown_signal() {
     if let Err(error) = tokio::signal::ctrl_c().await {
         logging::error!(%error, "无法监听退出信号");
+        // 监听失败不代表收到退出请求；保持等待，避免意外触发优雅退出。
         std::future::pending::<()>().await;
     }
     logging::info!("正在关闭服务");

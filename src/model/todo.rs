@@ -46,10 +46,14 @@ pub struct CreateTodoRequest {
 }
 
 /// 更新 Todo 请求体，所有字段均为可选
+/// Serde 将缺失字段和 JSON null 都解析为 None，更新时均保留原值。
 #[derive(Debug, Deserialize)]
 pub struct UpdateTodoRequest {
+    /// 提供时由存储层去除首尾空白并校验非空。
     pub title: Option<String>,
+    /// 空字符串可清空备注内容；null 不会将已有描述改为 None。
     pub description: Option<String>,
+    /// Some(false) 表示改为未完成，None 表示不修改。
     pub completed: Option<bool>,
 }
 

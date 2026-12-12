@@ -9,6 +9,7 @@ use sea_orm::{
 use serde::{Deserialize, Serialize};
 use tracing::Instrument;
 
+// 派生宏根据 Model 生成 Entity、Column 和 ActiveModel；本例没有关联表。
 mod entity {
     use sea_orm::entity::prelude::*;
     use serde::{Deserialize, Serialize};
@@ -60,6 +61,7 @@ async fn run_demo() -> Result<DemoResult, Box<dyn std::error::Error + Send + Syn
     options.max_connections(1).sqlx_logging(false);
     let db = Database::connect(options).await?;
     let backend = db.get_database_backend();
+    // 直接根据 Entity 建表，便于示例独立运行；每次运行都会创建新数据库。
     let schema = Schema::new(backend);
     let table = schema.create_table_from_entity(entity::Entity);
     db.execute(backend.build(&table)).await?;
@@ -67,6 +69,7 @@ async fn run_demo() -> Result<DemoResult, Box<dyn std::error::Error + Send + Syn
 
     // Serde 将请求 JSON 反序列化为 Rust 结构体，再交给 SeaORM 插入。
     let request: CreateNote = serde_json::from_str(r#"{"title":"学习 SeaORM 异步查询"}"#)?;
+    // Set 标记需要写入的字段，默认未设置的自增主键由数据库生成。
     let created = entity::ActiveModel {
         title: Set(request.title),
         completed: Set(false),
@@ -90,6 +93,7 @@ async fn run_demo() -> Result<DemoResult, Box<dyn std::error::Error + Send + Syn
         }
         .in_current_span(),
     )
+    // 第一个 ? 处理任务 JoinError，第二个 ? 处理任务内部的数据库错误。
     .await??;
 
     let pending = entity::Entity::find()
@@ -98,6 +102,7 @@ async fn run_demo() -> Result<DemoResult, Box<dyn std::error::Error + Send + Syn
         .await?;
     logging::info!(count = pending.len(), "pending notes queried");
 
+    // 已查询的字段转为 Unchanged，仅将 completed 标为 Set 后参与更新。
     let mut active = found.clone().into_active_model();
     active.completed = Set(true);
     let updated = active.update(&db).await?;
